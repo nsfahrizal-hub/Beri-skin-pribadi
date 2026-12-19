@@ -4365,6 +4365,9 @@ function OfflineEnvironment.create(host, hostGame)
 	environment.syn.queue_on_teleport = queueOnTeleport
 	environment.syn.queueonteleport = queueOnTeleport
 	environment.fluxus = {queue_on_teleport = queueOnTeleport, queueonteleport = queueOnTeleport}
+	environment.__hostQueue = host.queue_on_teleport or host.queueonteleport
+		or (type(host.syn) == "table" and host.syn.queue_on_teleport)
+		or (type(host.fluxus) == "table" and host.fluxus.queue_on_teleport)
 
 	local services = OfflineServices.create(hostGame, request, diagnostics)
 	environment.game = services.game
@@ -21609,9 +21612,10 @@ function FarmRuntime.installRejoin(context, api)
 		return nil
 	end
 	state.queue = function()
-		local queue = environment.syn and environment.syn.queue_on_teleport or environment.queue_on_teleport
-			or environment.queueonteleport or environment.fluxus and environment.fluxus.queue_on_teleport
-		if type(queue) ~= "function" then return false end
+		local queue = environment.__hostQueue
+		local reload = environment.__reloadSource
+		if type(queue) ~= "function" or type(reload) ~= "string" then return false end
+		if true then return pcall(queue, reload) end
 		local key = state.key()
 		local prefix = key and string.format("script_key = %q\npcall(function() getgenv().script_key = %q end)\n", key, key) or ""
 		local source = prefix .. 'if not game:IsLoaded() then game.Loaded:Wait() end\ntask.wait(1)\nif getgenv().PulseMM2HubState then return end\nloadstring(game:HttpGet("offline://raw.githubusercontent.com/PulseZax/Loader/refs/heads/main/.lua"))()'
@@ -21622,7 +21626,7 @@ function FarmRuntime.installRejoin(context, api)
 			local webhook = rawget(globals, "__pulseFarmWebhook")
 			if type(webhook) == "table" and type(webhook.onKick) == "function" then environment.task.spawn(webhook.onKick, message) end
 		end)
-		if state.busy or context.configuration.farm.rejoin == false or not api.getEnabled() then return end
+		if state.busy or context.configuration.farm.rejoin == false then return end
 		local text = tostring(message or ""):lower()
 		for _, blocked in {"same account", "another device", "different device", "banned", "anti stealer"} do
 			if text:find(blocked, 1, true) then return end
@@ -27152,6 +27156,63 @@ end
 
 end -- AnimationFeature private scope
 
+local AUTO_RELOAD = {
+	-- After an auto rejoin the script is loaded again from ONE of these (URL is tried first):
+	URL = "", -- optional: raw link of this script, for example a raw GitHub link
+	FILE = "Aryze_Farm.lua", -- or the file name of this script saved in your Delta workspace folder
+}
+
+local function buildReloadSource()
+	return string.format([[
+if not game:IsLoaded() then game.Loaded:Wait() end
+task.wait(2)
+local env = (getgenv and getgenv()) or _G
+if env.__ARYZE_FARM_ACTIVE then return end
+local url, file = %q, %q
+local source
+if url ~= "" then
+	local ok, body = pcall(function() return game:HttpGet(url) end)
+	if ok and type(body) == "string" and #body > 100 then source = body end
+end
+if not source and type(isfile) == "function" and type(readfile) == "function" and isfile(file) then
+	local ok, body = pcall(readfile, file)
+	if ok and type(body) == "string" and #body > 100 then source = body end
+end
+if not source then
+	warn("[Aryze Farm] Reload failed: set AUTO_RELOAD.URL or save the script as " .. file)
+	return
+end
+local run, err = loadstring(source)
+if run then run() else warn("[Aryze Farm] " .. tostring(err)) end
+]], AUTO_RELOAD.URL, AUTO_RELOAD.FILE)
+end
+
+local function installAntiAfk(context)
+	local environment, settings = context.environment, context.configuration
+	local virtualUser = environment.game:GetService("VirtualUser")
+	if type(settings.afk) ~= "table" then settings.afk = {on = true} end
+
+	local function poke()
+		pcall(function()
+			virtualUser:CaptureController()
+			virtualUser:ClickButton2(environment.Vector2.new())
+		end)
+	end
+
+	context.connect(context.player.Idled, function()
+		if settings.afk.on then poke() end
+	end)
+	environment.task.spawn(function()
+		while context.isAlive() do
+			environment.task.wait(240)
+			if settings.afk.on then poke() end
+		end
+	end)
+	context.section:Header("Safety")
+	context.section:Toggle({Text = "Anti AFK", Default = settings.afk.on ~= false,
+		Callback = function(enabled) settings.afk.on = not not enabled end})
+end
+
 local GunDrops = {}
 
 function GunDrops.install(context)
@@ -27260,6 +27321,8 @@ function PulseApplication.create(environment, parent, versions)
 
 	local gunDrops = GunDrops.install({environment = environment, workspace = workspace, connect = connect})
 
+	environment.__reloadSource = buildReloadSource()
+	globals.__ARYZE_FARM_ACTIVE = true
 	local farm = PulseTab.create(environment, hub, "Auto Farm", "shopping-cart", context)
 	farm:Sub("Coin")
 	local farmContext = {environment = environment, configuration = settings, section = farm, translation = translation,
@@ -27275,6 +27338,9 @@ function PulseApplication.create(environment, parent, versions)
 	BoxFarm.controls(farmContext, boxes)
 	farmContext.window = window
 	context.farmWebhook, context.stopFarmWebhook = FarmRuntime.Webhook.install(farmContext)
+	farm:Sub("Coin")
+	installAntiAfk({environment = environment, configuration = settings, player = players.LocalPlayer,
+		connect = connect, isAlive = function() return not window.Destroyed end, section = farm})
 
 	local aimContext = {environment = environment, configuration = settings, workspace = workspace, players = players,
 		player = players.LocalPlayer, roles = roles, runService = runService, inputService = inputService, http = http,
@@ -27339,6 +27405,7 @@ function PulseApplication.create(environment, parent, versions)
 			pcall(function() connection:Disconnect() end)
 		end
 		if globals.__pulseMM2SaveGen == generation then globals.__pulseMM2SaveGen += 1 end
+		globals.__ARYZE_FARM_ACTIVE = nil
 	end
 
 	return {window = window, hub = hub, settings = settings, translation = translation,
