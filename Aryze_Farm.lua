@@ -1,3 +1,5 @@
+-- Aryze Farm (self-saving build). The real script is stored inside SOURCE below.
+local SOURCE = [====[
 -- Aryze Farm: Farm menu only (Coin, Role, Boxes, Webhook, Trade), same UI as Aryze Hub.
 -- Extracted from message.txt. Not tested in Roblox.
 
@@ -4368,6 +4370,8 @@ function OfflineEnvironment.create(host, hostGame)
 	environment.__hostQueue = host.queue_on_teleport or host.queueonteleport
 		or (type(host.syn) == "table" and host.syn.queue_on_teleport)
 		or (type(host.fluxus) == "table" and host.fluxus.queue_on_teleport)
+	environment.__hostFiles = {writefile = host.writefile, isfile = host.isfile, readfile = host.readfile}
+	environment.__hostSource = hostGlobal.__ARYZE_SOURCE
 
 	local services = OfflineServices.create(hostGame, request, diagnostics)
 	environment.game = services.game
@@ -27167,7 +27171,8 @@ local function buildReloadSource()
 if not game:IsLoaded() then game.Loaded:Wait() end
 task.wait(2)
 local env = (getgenv and getgenv()) or _G
-if env.__ARYZE_FARM_ACTIVE then return end
+if env.__ARYZE_FARM_ACTIVE or env.__ARYZE_RELOADING then return end
+env.__ARYZE_RELOADING = true
 local url, file = %q, %q
 local source
 if url ~= "" then
@@ -27185,6 +27190,14 @@ end
 local run, err = loadstring(source)
 if run then run() else warn("[Aryze Farm] " .. tostring(err)) end
 ]], AUTO_RELOAD.URL, AUTO_RELOAD.FILE)
+end
+
+local function saveSelf(environment)
+	local files, source = environment.__hostFiles, environment.__hostSource
+	if type(source) ~= "string" or type(files) ~= "table" or type(files.writefile) ~= "function" then
+		return false
+	end
+	return pcall(files.writefile, AUTO_RELOAD.FILE, source)
 end
 
 local function installAntiAfk(context)
@@ -27322,6 +27335,10 @@ function PulseApplication.create(environment, parent, versions)
 	local gunDrops = GunDrops.install({environment = environment, workspace = workspace, connect = connect})
 
 	environment.__reloadSource = buildReloadSource()
+	saveSelf(environment)
+	if type(environment.__hostQueue) == "function" then
+		pcall(environment.__hostQueue, environment.__reloadSource)
+	end
 	globals.__ARYZE_FARM_ACTIVE = true
 	local farm = PulseTab.create(environment, hub, "Auto Farm", "shopping-cart", context)
 	farm:Sub("Coin")
@@ -27418,3 +27435,13 @@ if game then
 end
 
 return {}
+
+]====]
+local genv = (getgenv and getgenv()) or _G
+genv.__ARYZE_SOURCE = SOURCE
+local run, err = loadstring(SOURCE)
+if not run then
+	warn("[Aryze Farm] " .. tostring(err))
+	return
+end
+return run()
