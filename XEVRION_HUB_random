@@ -7713,6 +7713,9 @@ local RND_OK, RND_ERR = pcall(function()
 		list.Parent = scroll
 	end
 
+	scroll.Size = UDim2.new(1, 0, 1, -38)
+
+	local target = scroll
 	local order = 0
 
 	local function nextOrder()
@@ -7732,13 +7735,13 @@ local RND_OK, RND_ERR = pcall(function()
 		l.Font = Enum.Font.FredokaOne
 		l.TextXAlignment = Enum.TextXAlignment.Left
 		l.LayoutOrder = nextOrder()
-		l.Parent = scroll
+		l.Parent = target
 	end
 
 	local rowRefreshers = {}
 
 	local function toggle(name, get, set)
-		local b = createButton(name, scroll)
+		local b = createButton(name, target)
 
 		b.Size = UDim2.new(1, 0, 0, 36)
 		b.LayoutOrder = nextOrder()
@@ -7775,7 +7778,7 @@ local RND_OK, RND_ERR = pcall(function()
 		row.Size = UDim2.new(1, 0, 0, 36)
 		row.BackgroundTransparency = 1
 		row.LayoutOrder = nextOrder()
-		row.Parent = scroll
+		row.Parent = target
 
 		local minus = createButton("-", row)
 
@@ -7939,13 +7942,13 @@ local RND_OK, RND_ERR = pcall(function()
 		l.TextWrapped = true
 		l.TextXAlignment = Enum.TextXAlignment.Left
 		l.LayoutOrder = nextOrder()
-		l.Parent = scroll
+		l.Parent = target
 
 		return l
 	end
 
 	local function button(text, fn)
-		local b = createButton(text, scroll)
+		local b = createButton(text, target)
 
 		b.Size = UDim2.new(1, 0, 0, 36)
 		b.LayoutOrder = nextOrder()
@@ -7984,6 +7987,563 @@ local RND_OK, RND_ERR = pcall(function()
 		end
 	end, "%d")
 	label("3D UI draws the menu on a real object in the world. It floats in front of you. Turn on LOCK UI to leave it in place and walk away. Use the round button to show or hide it.")
+
+	-- ---------- PAGE 2: ANIMATION ----------
+	local scroll2 = Instance.new("ScrollingFrame")
+
+	scroll2.Size = scroll.Size
+	scroll2.BackgroundTransparency = 1
+	scroll2.BorderSizePixel = 0
+	scroll2.CanvasSize = UDim2.new()
+	scroll2.AutomaticCanvasSize = Enum.AutomaticSize.Y
+	scroll2.ScrollingDirection = Enum.ScrollingDirection.Y
+	scroll2.ScrollBarThickness = 3
+	scroll2.ScrollBarImageColor3 = Color3.fromRGB(180, 110, 240)
+	scroll2.Visible = false
+	scroll2.Parent = page
+
+	do
+		local pad = Instance.new("UIPadding")
+
+		pad.PaddingTop = UDim.new(0, 8)
+		pad.PaddingBottom = UDim.new(0, 10)
+		pad.PaddingLeft = UDim.new(0, 8)
+		pad.PaddingRight = UDim.new(0, 10)
+		pad.Parent = scroll2
+
+		local list = Instance.new("UIListLayout")
+
+		list.Padding = UDim.new(0, 6)
+		list.SortOrder = Enum.SortOrder.LayoutOrder
+		list.Parent = scroll2
+	end
+
+	-- ---------- PAGE SWITCH ( < 1/2 > ) ----------
+	local showSubPage
+
+	do
+		local nav = Instance.new("Frame")
+
+		nav.Size = UDim2.new(1, 0, 0, 32)
+		nav.Position = UDim2.new(0, 0, 1, -32)
+		nav.BackgroundTransparency = 1
+		nav.Parent = page
+
+		local prev = createButton("<", nav)
+
+		prev.Size = UDim2.new(0, 60, 1, 0)
+
+		local nextB = createButton(">", nav)
+
+		nextB.Size = UDim2.new(0, 60, 1, 0)
+		nextB.Position = UDim2.new(1, -60, 0, 0)
+
+		local info = Instance.new("TextLabel")
+
+		info.Size = UDim2.new(1, -132, 1, 0)
+		info.Position = UDim2.fromOffset(66, 0)
+		info.BackgroundTransparency = 1
+		info.TextColor3 = THEME.Accent
+		info.TextSize = 13
+		info.Font = Enum.Font.GothamBold
+		info.Parent = nav
+
+		showSubPage = function(n)
+			scroll.Visible = (n == 1)
+			scroll2.Visible = (n == 2)
+			info.Text = "PAGE " .. n .. "/2"
+		end
+
+		prev.Activated:Connect(function()
+			showSubPage(1)
+		end)
+
+		nextB.Activated:Connect(function()
+			showSubPage(2)
+		end)
+
+		showSubPage(1)
+	end
+
+	FX.showRandomSubPage = showSubPage
+
+	local function buildAnimationPage()
+		local Debris = game:GetService("Debris")
+		local env = (getgenv and getgenv()) or _G
+
+		local MODEL_ID = 140005809574272
+		local LOADER_URL = "https://raw.githubusercontent.com/gObl00x/Stuff/refs/heads/main/Animator6D.lua"
+		local WALK_SPEED = 7.75
+		local RUN_SPEED = 28
+
+		local A = { on = false, run = false, busy = false, ready = false, loading = false, blocked = false }
+
+		local anims = {}
+		local idleKF, walkKF, runKF, jumpKF, sitKF
+		local current, speedTween, oldSpeed
+		local lastPlay, playId, session = 0, 0, 0
+		local status
+
+		local function refreshRows()
+			for _, fn in ipairs(rowRefreshers) do
+				pcall(fn)
+			end
+		end
+
+		local function setStatus(text)
+			if status then
+				status.Text = text
+			end
+		end
+
+		local function duration(kf)
+			local maxTime = 0
+
+			for _, k in ipairs(kf:GetKeyframes()) do
+				if k.Time > maxTime then
+					maxTime = k.Time
+				end
+			end
+
+			return maxTime
+		end
+
+		local function stopPlayback()
+			playId += 1
+			current = nil
+
+			if env.Animator6DStop then
+				pcall(env.Animator6DStop)
+			end
+		end
+
+		local function play(kf, looped, force)
+			if not kf then
+				return
+			end
+
+			if not force and (current == kf or os.clock() - lastPlay < 0.1) then
+				return
+			end
+
+			lastPlay = os.clock()
+			stopPlayback()
+			current = kf
+
+			local id = playId
+
+			task.wait(0.03)
+
+			if id == playId and A.on then
+				env.Animator6D(kf, 1, looped ~= false)
+			end
+		end
+
+		local function applySpeed()
+			local h = getHum()
+
+			if not h or not A.on or not A.ready or A.blocked then
+				return
+			end
+
+			if speedTween then
+				speedTween:Cancel()
+			end
+
+			speedTween = TweenService:Create(h, TweenInfo.new(0.25, Enum.EasingStyle.Quad, Enum.EasingDirection.Out),
+				{ WalkSpeed = A.run and RUN_SPEED or WALK_SPEED })
+			speedTween:Play()
+		end
+
+		local function block()
+			local h = getHum()
+
+			A.blocked = true
+
+			if speedTween then
+				speedTween:Cancel()
+			end
+
+			if h then
+				h.WalkSpeed = 0
+			end
+		end
+
+		local function unblock()
+			local h = getHum()
+
+			A.blocked = false
+
+			if h then
+				h.WalkSpeed = A.run and RUN_SPEED or WALK_SPEED
+			end
+		end
+
+		local function sfx(id)
+			local s = Instance.new("Sound")
+
+			s.SoundId = "rbxassetid://" .. id
+			s.Volume = 2
+			s.Parent = workspace
+			s:Play()
+			Debris:AddItem(s, 5)
+		end
+
+		local function loadAssets()
+			if not env.Animator6DLoadedPro then
+				loadstring(game:HttpGet(LOADER_URL))()
+
+				local start = os.clock()
+
+				while not env.Animator6DLoadedPro do
+					assert(os.clock() - start < 10, "animator timed out")
+					task.wait()
+				end
+			end
+
+			local model = game:GetObjects("rbxassetid://" .. MODEL_ID)[1]
+
+			assert(model, "failed to load model")
+
+			local found = {}
+
+			local function scan(o)
+				if o:IsA("KeyframeSequence") then
+					table.insert(found, o)
+				end
+
+				for _, c in ipairs(o:GetChildren()) do
+					scan(c)
+				end
+			end
+
+			scan(model)
+
+			assert(found[1], "no animations in model")
+
+			anims = found
+			idleKF = anims[1]
+			walkKF = anims[1]
+
+			for _, a in ipairs(anims) do
+				local n = a.Name:lower()
+
+				if n:find("idle") then
+					idleKF = a
+				elseif n:find("walk") then
+					walkKF = a
+				elseif n:find("run") then
+					runKF = a
+				elseif n:find("jump") then
+					jumpKF = a
+				elseif n:find("sit") then
+					sitKF = a
+				end
+			end
+
+			A.ready = true
+		end
+
+		local function onReady()
+			local h = getHum()
+
+			oldSpeed = h and h.WalkSpeed
+			applySpeed()
+			setStatus("Animations ready")
+		end
+
+		local function setOn(v)
+			if v then
+				A.on = true
+
+				if A.ready then
+					onReady()
+				elseif not A.loading then
+					A.loading = true
+					setStatus("Loading animations...")
+
+					task.spawn(function()
+						local ok, err = pcall(loadAssets)
+
+						A.loading = false
+
+						if not ok then
+							A.on = false
+							setStatus("Failed to load animations")
+							warn("[XEVRION] ANIMATION: " .. tostring(err))
+							refreshRows()
+						elseif A.on and not FX.dead then
+							onReady()
+						end
+					end)
+				end
+			else
+				local wasRunning = A.on and A.ready
+
+				A.on = false
+				A.busy = false
+				A.blocked = false
+				session += 1
+
+				if speedTween then
+					speedTween:Cancel()
+				end
+
+				if wasRunning then
+					stopPlayback()
+
+					local h = getHum()
+
+					if h then
+						h.WalkSpeed = oldSpeed or 16
+					end
+				end
+
+				setStatus("Animations off")
+			end
+		end
+
+		FX.stopAnim = function()
+			setOn(false)
+		end
+
+		-- runs one skill; "step" plays animation number n and waits for it
+		local function skill(blockMove, fn)
+			local h = getHum()
+
+			if not A.on or not A.ready or A.busy or droneActive or not h or h.Health <= 0 then
+				return
+			end
+
+			A.busy = true
+
+			local s = session
+
+			local function alive()
+				return s == session and A.on and not FX.dead
+			end
+
+			local function step(n, looped, seconds)
+				local kf = anims[n]
+
+				if not kf or not alive() then
+					return false
+				end
+
+				play(kf, looped, true)
+				task.wait(seconds or duration(kf))
+
+				return alive()
+			end
+
+			task.spawn(function()
+				if blockMove then
+					block()
+				end
+
+				local ok, err = pcall(fn, step, alive, h)
+
+				if s == session then
+					if blockMove then
+						unblock()
+					end
+
+					current = nil
+					lastPlay = 0
+					A.busy = false
+				end
+
+				if not ok then
+					warn("[XEVRION] ANIMATION skill: " .. tostring(err))
+				end
+			end)
+		end
+
+		local skills = {
+			M1 = function()
+				skill(false, function(step)
+					sfx(136372978658342)
+					step(11, false)
+				end)
+			end,
+			Q = function()
+				skill(true, function(step)
+					sfx(130562515541162)
+					sfx(126083075694948)
+					step(12, false)
+				end)
+			end,
+			R = function()
+				skill(true, function(step)
+					sfx(88445378869172)
+					sfx(81547863237038)
+					step(13, false)
+				end)
+			end,
+			Z = function()
+				skill(true, function(step)
+					sfx(104179096763149)
+					sfx(134465374070275)
+					step(9, false)
+				end)
+			end,
+			One = function()
+				skill(true, function(step)
+					sfx(82347871291422)
+
+					if step(4, false) and step(5, true, 3) then
+						step(6, false)
+					end
+				end)
+			end,
+			Two = function()
+				skill(false, function(step)
+					sfx(117591060229396)
+					step(7, false)
+				end)
+			end,
+			Three = function()
+				skill(false, function(step, alive, h)
+					if step(18, false, 0.1) then
+						repeat
+							task.wait(0.1)
+						until not alive() or h.MoveDirection.Magnitude > 0
+					end
+				end)
+			end,
+			E = function()
+				skill(true, function(step, alive)
+					sfx(137599783866468)
+
+					if not step(20, false) then
+						return
+					end
+
+					unblock()
+
+					local dashTime = 1.34
+					local dashSpeed = 90
+					local start = os.clock()
+
+					play(anims[21], true, true)
+
+					while alive() and os.clock() - start < dashTime do
+						local dt = RunService.Heartbeat:Wait()
+						local root = getRoot()
+
+						if root and alive() then
+							root.CFrame = root.CFrame * CFrame.new(0, 0, -dashSpeed * dt)
+						end
+					end
+
+					local hitSomeone = false -- placeholder from the original script
+
+					if hitSomeone then
+						sfx(136678976484766)
+						step(16, false)
+					else
+						sfx(111130120943737)
+						step(17, false)
+					end
+				end)
+			end,
+		}
+
+		target = scroll2
+
+		header("ANIMATION")
+		toggle("Animations", function() return A.on end, setOn)
+		toggle("Run Mode [L-SHIFT]", function() return A.run end, function(v)
+			A.run = v
+			applySpeed()
+		end)
+
+		status = label("Animations off")
+
+		header("SKILLS")
+		button("Attack [CLICK]", skills.M1)
+		button("Skill [Q]", skills.Q)
+		button("Skill [R]", skills.R)
+		button("Skill [Z]", skills.Z)
+		button("Dash [E]", skills.E)
+		button("Skill [1]", skills.One)
+		button("Skill [2]", skills.Two)
+		button("Skill [3]", skills.Three)
+
+		target = scroll
+
+		FX.conn(RunService.RenderStepped, function()
+			if not A.on or not A.ready or A.busy then
+				return
+			end
+
+			local h = getHum()
+
+			if not h or h.Health <= 0 then
+				return
+			end
+
+			if h.Sit and sitKF then
+				play(sitKF, true)
+			elseif h.FloorMaterial == Enum.Material.Air and jumpKF then
+				play(jumpKF, false)
+			elseif h.MoveDirection.Magnitude > 0 then
+				if A.run and runKF then
+					play(runKF, true)
+				else
+					play(walkKF, true)
+				end
+			else
+				play(idleKF, true)
+			end
+		end)
+
+		FX.conn(UIS.InputBegan, function(input, gameProcessed)
+			-- drone mode already uses Q / E / R, so skills stay off while flying
+			if gameProcessed or not A.on or droneActive or FX.KB.locked() then
+				return
+			end
+
+			local key = input.KeyCode
+
+			if key == Enum.KeyCode.LeftShift then
+				A.run = not A.run
+				applySpeed()
+				refreshRows()
+			elseif input.UserInputType == Enum.UserInputType.MouseButton1 then
+				skills.M1()
+			elseif key ~= Enum.KeyCode.Unknown and skills[key.Name] then
+				skills[key.Name]()
+			end
+		end)
+
+		FX.conn(LP.CharacterAdded, function(c)
+			session += 1
+			A.busy = false
+			A.blocked = false
+
+			if not A.on then
+				return
+			end
+
+			stopPlayback()
+
+			local h = c:WaitForChild("Humanoid", 10)
+
+			if h and A.on then
+				oldSpeed = h.WalkSpeed
+				applySpeed()
+			end
+		end)
+	end
+
+	local animOk, animErr = pcall(buildAnimationPage)
+
+	target = scroll
+
+	if not animOk then
+		warn("[XEVRION] ANIMATION page failed: " .. tostring(animErr))
+	end
 
 	FX.RNDUI = { header = header, label = label, button = button, toggle = toggle }
 
@@ -8056,6 +8616,7 @@ local RND_OK, RND_ERR = pcall(function()
 		FX.showPage("random")
 
 		scroll.CanvasPosition = Vector2.new(0, 0)
+		FX.showRandomSubPage(1)
 	end
 end)
 
@@ -8535,6 +9096,12 @@ do
 		pcall(function()
 			if SW.recall then
 				SW.recall()
+			end
+		end)
+
+		pcall(function()
+			if FX.stopAnim then
+				FX.stopAnim()
 			end
 		end)
 
