@@ -458,8 +458,8 @@ FX.STR = {
 		sec_lockfilter = "LOCK FILTER",
 		sec_camera = "CAMERA",
 		sec_language = "LANGUAGE",
-		sec_verify = "VERIFICATION",
-		btn_reverify = "RE-VERIFY NOW",
+		sec_verify = "LANGUAGE PICKER",
+		btn_reverify = "OPEN LANGUAGE PICKER",
 		btn_bomb = "💣 SELECT BOMB",
 		btn_bomb_ok = "💣 BOMB SELECTED",
 		btn_bomb_none = "💣 NO BOMB FOUND",
@@ -639,8 +639,8 @@ FX.STR = {
 		sec_lockfilter = "FILTER KUNCI",
 		sec_camera = "KAMERA",
 		sec_language = "BAHASA",
-		sec_verify = "VERIFIKASI",
-		btn_reverify = "VERIFIKASI ULANG",
+		sec_verify = "PEMILIH BAHASA",
+		btn_reverify = "BUKA PEMILIH BAHASA",
 		btn_bomb = "💣 PILIH BOM",
 		btn_bomb_ok = "💣 BOM DIPILIH",
 		btn_bomb_none = "💣 BOM TIDAK ADA",
@@ -829,8 +829,8 @@ FX.STR.TH = {
 	sec_lockfilter = "ตัวกรองล็อก",
 	sec_camera = "กล้อง",
 	sec_language = "ภาษา",
-	sec_verify = "การยืนยัน",
-	btn_reverify = "ยืนยันใหม่ตอนนี้",
+	sec_verify = "เลือกภาษา",
+	btn_reverify = "เปิดหน้าเลือกภาษา",
 	btn_bomb = "💣 เลือกระเบิด",
 	btn_bomb_ok = "💣 เลือกระเบิดแล้ว",
 	btn_bomb_none = "💣 ไม่พบระเบิด",
@@ -1137,8 +1137,8 @@ FX.STR.KO = {
 	sec_lockfilter = "락온 필터",
 	sec_camera = "카메라",
 	sec_language = "언어",
-	sec_verify = "인증",
-	btn_reverify = "지금 다시 인증",
+	sec_verify = "언어 선택",
+	btn_reverify = "언어 선택 열기",
 	btn_bomb = "💣 폭탄 선택",
 	btn_bomb_ok = "💣 폭탄 선택됨",
 	btn_bomb_none = "💣 폭탄 없음",
@@ -21762,6 +21762,30 @@ setStatus(false)
 updateSpeedUI()
 refreshLockUI()
 updateLayoutForViewport()
+
+-- the screen size is not always known right at install time: measure again,
+-- so the menu is never stuck at a too small size on the first run
+task.spawn(function()
+	for _, t in ipairs({ 0.1, 0.4, 1, 2 }) do
+		task.wait(t)
+
+		if FX.dead then
+			return
+		end
+
+		pcall(updateLayoutForViewport)
+	end
+end)
+
+do
+	local cam = workspace.CurrentCamera
+
+	if cam then
+		FX.conn(cam:GetPropertyChangedSignal("ViewportSize"), function()
+			pcall(updateLayoutForViewport)
+		end)
+	end
+end
 applyAll()
 
 loadLayoutLocal()
@@ -21772,18 +21796,25 @@ loadLayoutLocal()
 -- energy drains. Needed once every 24 hours, then the menu opens.
 -- ============================================================
 FX.gate = function(force)
-	local HOLD_SECONDS = 10 -- time holding to fill the bar
-	local DRAIN_SECONDS = 6 -- time for a full bar to empty after letting go
-	local COOLDOWN = 24 * 60 * 60 -- seconds between verifications
-	local FILE = "XEVRION_HUB_verify.json"
-	local KEY = "XEVRION_HUB_verify_v1"
-
-	local ENERGY_IMAGE = "rbxassetid://70527201304547" -- energy icon
+	-- LANGUAGE PICKER (replaces the old hold-to-verify check)
+	-- shown only until you pick a language once. The choice is saved, never asked again.
+	local FILE = "XEVRION_HUB_lang.json"
+	local KEY = "XEVRION_HUB_lang_v1"
 	local BACKGROUND_IMAGE = "rbxassetid://108046279268110" -- panel background
 
 	local HttpService = game:GetService("HttpService")
 
-	local function readStamp()
+	local function validLang(code)
+		for _, c in ipairs(FX.LANGS) do
+			if c == code then
+				return true
+			end
+		end
+
+		return false
+	end
+
+	local function readLang()
 		local raw
 
 		if type(readfile) == "function" and type(isfile) == "function" then
@@ -21816,16 +21847,16 @@ FX.gate = function(force)
 			return HttpService:JSONDecode(raw)
 		end)
 
-		if okJ and type(data) == "table" and tonumber(data.t) then
-			return tonumber(data.t)
+		if okJ and type(data) == "table" and validLang(data.lang) then
+			return data.lang
 		end
 
 		return nil
 	end
 
-	local function writeStamp(t)
+	local function writeLang(code)
 		local okJ, json = pcall(function()
-			return HttpService:JSONEncode({ t = t })
+			return HttpService:JSONEncode({ lang = code })
 		end)
 
 		if not okJ then
@@ -21844,30 +21875,30 @@ FX.gate = function(force)
 		end)
 	end
 
-	-- valid = verified less than 24h ago (a time stamp from the future is ignored)
-	local function isValid()
-		local t = readStamp()
+	local function applyLangCode(code)
+		if Cfg.lang ~= code then
+			Cfg.lang = code
 
-		if not t then
-			return false
+			pcall(FX.applyLang)
+			pcall(FX.paintLang)
+			pcall(scheduleSave)
 		end
-
-		local now = os.time()
-
-		return t <= now + 60 and now - t < COOLDOWN
 	end
 
-	if not force and isValid() then
-		setMenuOpen(true, true)
+	-- already chosen before: use it and open the menu, no question
+	if not force then
+		local saved = readLang()
 
-		return
+		if saved then
+			applyLangCode(saved)
+			setMenuOpen(true, true)
+
+			return
+		end
 	end
 
 	FX.gateActive = true
 
-	-- --------------------------------------------------------
-	-- UI
-	-- --------------------------------------------------------
 	local WHITE = Color3.new(1, 1, 1)
 	local DARK = Color3.fromRGB(18, 18, 24)
 	local MUTED = Color3.fromRGB(190, 198, 222)
@@ -21915,7 +21946,6 @@ FX.gate = function(force)
 	cardScale.Scale = 0.8
 	cardScale.Parent = card
 
-	-- panel background image (sits behind everything)
 	local cardBg = Instance.new("ImageLabel")
 
 	cardBg.Name = "Background"
@@ -21936,6 +21966,7 @@ FX.gate = function(force)
 
 	sg:GetPropertyChangedSignal("AbsoluteSize"):Connect(function()
 		base = fitScale()
+		cardScale.Scale = base
 	end)
 
 	-- header
@@ -21956,16 +21987,16 @@ FX.gate = function(force)
 
 	title.Size = UDim2.fromScale(1, 1)
 	title.BackgroundTransparency = 1
-	title.Text = FX.L("vf_title")
+	title.Text = "SELECT LANGUAGE"
 	title.TextColor3 = WHITE
 	title.TextSize = 18
 	title.Font = Enum.Font.FredokaOne
 	title.Parent = header
 
 	do
-		local s = addStroke(title, DARK, 2, 0)
+		local st = addStroke(title, DARK, 2, 0)
 
-		s.ApplyStrokeMode = Enum.ApplyStrokeMode.Contextual
+		st.ApplyStrokeMode = Enum.ApplyStrokeMode.Contextual
 	end
 
 	local sub = Instance.new("TextLabel")
@@ -21973,258 +22004,22 @@ FX.gate = function(force)
 	sub.Size = UDim2.new(1, -20, 0, 18)
 	sub.Position = UDim2.fromOffset(10, 52)
 	sub.BackgroundTransparency = 1
-	sub.Text = FX.L("vf_sub")
+	sub.Text = "PILIH BAHASA  •  เลือกภาษา  •  언어 선택"
 	sub.TextColor3 = MUTED
 	sub.TextSize = 13
 	sub.Font = Enum.Font.GothamBold
 	sub.Parent = card
 
-	-- pulse ring + hold button
-	local BTN = 84
+	-- 4 language buttons (2 x 2). One tap picks the language and opens the menu.
+	local LANGS = {
+		{ "EN", "English" },
+		{ "ID", "Bahasa Indonesia" },
+		{ "TH", "ภาษาไทย" },
+		{ "KO", "한국어" },
+	}
 
-	local ring = Instance.new("Frame")
-
-	ring.Size = UDim2.fromOffset(BTN, BTN)
-	ring.AnchorPoint = Vector2.new(0.5, 0.5)
-	ring.Position = UDim2.new(0.5, 0, 0, 82 + BTN / 2)
-	ring.BackgroundTransparency = 1
-	ring.BorderSizePixel = 0
-	ring.Parent = card
-
-	addCorner(ring, BTN)
-
-	local ringStroke = addStroke(ring, Color3.fromRGB(255, 200, 80), 3, 1)
-
-	local button = Instance.new("TextButton")
-
-	button.Name = "HoldButton"
-	button.Size = UDim2.fromOffset(BTN, BTN)
-	button.AnchorPoint = Vector2.new(0.5, 0.5)
-	button.Position = UDim2.new(0.5, 0, 0, 82 + BTN / 2)
-	button.BackgroundColor3 = Color3.fromRGB(38, 40, 48)
-	button.BorderSizePixel = 0
-	button.AutoButtonColor = false
-	button.Text = FX.L("vf_hold")
-	button.TextColor3 = WHITE
-	button.TextSize = 18
-	button.Font = Enum.Font.FredokaOne
-	button.ZIndex = 3
-	button.Parent = card
-
-	addCorner(button, BTN)
-
-	local btnStroke = addStroke(button, WHITE, 3, 0)
-	local btnGrad = Instance.new("UIGradient")
-
-	btnGrad.Color = RAINBOW
-	btnGrad.Parent = btnStroke
-
-	local btnScale = Instance.new("UIScale")
-
-	btnScale.Parent = button
-
-	do
-		local s = addStroke(button, DARK, 2, 0)
-
-		s.ApplyStrokeMode = Enum.ApplyStrokeMode.Contextual
-	end
-
-	-- energy bar
-	local BAR_W, BAR_H, BAR_Y = 280, 26, 184
-
-	local bar = Instance.new("Frame")
-
-	bar.Size = UDim2.fromOffset(BAR_W, BAR_H)
-	bar.AnchorPoint = Vector2.new(0.5, 0)
-	bar.Position = UDim2.new(0.5, 0, 0, BAR_Y)
-	bar.BackgroundColor3 = Color3.fromRGB(24, 25, 32)
-	bar.BorderSizePixel = 0
-	bar.Parent = card
-
-	addCorner(bar, BAR_H)
-	addStroke(bar, DARK, 3, 0)
-
-	local fill = Instance.new("CanvasGroup")
-
-	fill.Size = UDim2.fromScale(0, 1)
-	fill.BackgroundColor3 = Color3.fromRGB(255, 70, 60)
-	fill.BorderSizePixel = 0
-	fill.ZIndex = 2
-	fill.Parent = bar
-
-	addCorner(fill, BAR_H)
-
-	local gloss = Instance.new("Frame")
-
-	gloss.Size = UDim2.fromScale(1, 0.45)
-	gloss.BackgroundColor3 = WHITE
-	gloss.BackgroundTransparency = 0.82
-	gloss.BorderSizePixel = 0
-	gloss.ZIndex = 3
-	gloss.Parent = fill
-
-	local stripe = Instance.new("Frame")
-
-	stripe.Size = UDim2.new(0, 26, 1, 0)
-	stripe.BackgroundColor3 = WHITE
-	stripe.BackgroundTransparency = 0.65
-	stripe.BorderSizePixel = 0
-	stripe.ZIndex = 3
-	stripe.Parent = fill
-
-	-- energy cell separators (every 10%)
-	for i = 1, 9 do
-		local tick = Instance.new("Frame")
-
-		tick.Size = UDim2.new(0, 2, 1, -8)
-		tick.AnchorPoint = Vector2.new(0.5, 0.5)
-		tick.Position = UDim2.new(i / 10, 0, 0.5, 0)
-		tick.BackgroundColor3 = DARK
-		tick.BackgroundTransparency = 0.35
-		tick.BorderSizePixel = 0
-		tick.ZIndex = 4
-		tick.Parent = bar
-	end
-
-	local bolt = Instance.new("ImageLabel")
-
-	bolt.Size = UDim2.fromOffset(34, 34)
-	bolt.AnchorPoint = Vector2.new(0.5, 0.5)
-	bolt.Position = UDim2.fromScale(0.04, 0.5)
-	bolt.BackgroundTransparency = 1
-	bolt.Image = ENERGY_IMAGE
-	bolt.ScaleType = Enum.ScaleType.Fit
-	bolt.ZIndex = 5
-	bolt.Parent = bar
-
-	local boltScale = Instance.new("UIScale")
-
-	boltScale.Parent = bolt
-
-	local pct = Instance.new("TextLabel")
-
-	pct.Size = UDim2.fromScale(1, 1)
-	pct.BackgroundTransparency = 1
-	pct.Text = "0%"
-	pct.TextColor3 = WHITE
-	pct.TextSize = 14
-	pct.Font = Enum.Font.FredokaOne
-	pct.ZIndex = 6
-	pct.Parent = bar
-
-	do
-		local s = addStroke(pct, DARK, 2, 0)
-
-		s.ApplyStrokeMode = Enum.ApplyStrokeMode.Contextual
-	end
-
-	local status = Instance.new("TextLabel")
-
-	status.Size = UDim2.new(1, -20, 0, 18)
-	status.Position = UDim2.fromOffset(10, 220)
-	status.BackgroundTransparency = 1
-	status.Text = string.format(FX.L("vf_status"), HOLD_SECONDS)
-	status.TextColor3 = MUTED
-	status.TextSize = 13
-	status.Font = Enum.Font.GothamBold
-	status.Parent = card
-
-	local note = Instance.new("TextLabel")
-
-	note.Size = UDim2.new(1, -20, 0, 14)
-	note.Position = UDim2.fromOffset(10, 241)
-	note.BackgroundTransparency = 1
-	note.Text = FX.L("vf_note")
-	note.TextColor3 = Color3.fromRGB(140, 149, 172)
-	note.TextSize = 10
-	note.Font = Enum.Font.GothamMedium
-	note.Parent = card
-
-	local flash = Instance.new("Frame")
-
-	flash.Size = UDim2.fromScale(1, 1)
-	flash.BackgroundColor3 = WHITE
-	flash.BackgroundTransparency = 1
-	flash.BorderSizePixel = 0
-	flash.ZIndex = 20
-	flash.Parent = card
-
-	-- --------------------------------------------------------
-	-- spark particles
-	-- --------------------------------------------------------
-	local sparks = {}
-	local sparkPool = {}
-
-	local function spawnSpark(x, y, color, fast)
-		local f = table.remove(sparkPool)
-
-		if not f then
-			f = Instance.new("Frame")
-			f.BorderSizePixel = 0
-			f.AnchorPoint = Vector2.new(0.5, 0.5)
-			f.ZIndex = 8
-
-			addCorner(f, 8)
-		end
-
-		local sz = math.random(3, 6)
-
-		f.Size = UDim2.fromOffset(sz, sz)
-		f.BackgroundColor3 = color
-		f.BackgroundTransparency = 0
-		f.Position = UDim2.fromOffset(x, y)
-		f.Parent = card
-
-		local sp = fast and math.random(60, 150) or math.random(25, 70)
-		local ang = math.rad(math.random(0, 360))
-
-		sparks[#sparks + 1] = {
-			f = f,
-			x = x,
-			y = y,
-			vx = fast and math.cos(ang) * sp or (math.random() - 0.5) * 50,
-			vy = fast and math.sin(ang) * sp or -sp,
-			life = fast and 0.8 or 0.65,
-			age = 0,
-		}
-	end
-
-	local function stepSparks(dt)
-		for i = #sparks, 1, -1 do
-			local p = sparks[i]
-
-			p.age += dt
-
-			if p.age >= p.life then
-				p.f.Parent = nil
-				sparkPool[#sparkPool + 1] = p.f
-				table.remove(sparks, i)
-			else
-				p.x += p.vx * dt
-				p.y += p.vy * dt
-				p.vy += 40 * dt
-				p.f.Position = UDim2.fromOffset(p.x, p.y)
-				p.f.BackgroundTransparency = (p.age / p.life) ^ 1.5
-			end
-		end
-	end
-
-	-- --------------------------------------------------------
-	-- logic
-	-- --------------------------------------------------------
-	local e = 0 -- real energy 0..1
-	local ed = 0 -- smoothed value shown on screen
-	local holding = false
-	local holdInput = nil
-	local done = false
 	local closing = false
-	local t = 0
-	local sparkAcc = 0
-	local loop = nil
-
-	local function energyColor(v)
-		return Color3.fromHSV(math.clamp(v, 0, 1) * 0.34, 0.85, 1)
-	end
+	local done = false
 
 	local function finish(animated)
 		if closing then
@@ -22233,10 +22028,6 @@ FX.gate = function(force)
 
 		closing = true
 		FX.gateActive = false
-
-		if loop then
-			loop:Disconnect()
-		end
 
 		local function close()
 			pcall(function()
@@ -22258,192 +22049,73 @@ FX.gate = function(force)
 		end
 	end
 
-	local function success()
+	local function choose(code)
 		if done then
 			return
 		end
 
 		done = true
-		holding = false
-		e = 1
-		writeStamp(os.time())
 
 		pcall(playUI, "Open")
 
-		button.Text = "✓"
-		status.Text = FX.L("vf_ok")
-		status.TextColor3 = Color3.fromRGB(110, 235, 110)
-		sub.Text = FX.L("vf_human")
+		-- save first, so it is never asked again
+		writeLang(code)
+		applyLangCode(code)
 
-		flash.BackgroundTransparency = 0.2
-
-		tween(flash, 0.6, { BackgroundTransparency = 1 })
-		tween(cardScale, 0.12, { Scale = base * 1.08 }, Enum.EasingStyle.Quad, Enum.EasingDirection.Out)
-
-		task.delay(0.12, function()
-			tween(cardScale, 0.3, { Scale = base }, Enum.EasingStyle.Back, Enum.EasingDirection.Out)
-		end)
-
-		for _ = 1, 36 do
-			spawnSpark(170, 124, energyColor(math.random()), true)
-		end
-
-		task.delay(1.2, function()
+		task.delay(0.25, function()
 			finish(true)
 		end)
 	end
 
-	button.InputBegan:Connect(function(input)
-		if done or not isPress(input) then
-			return
-		end
+	for i, entry in ipairs(LANGS) do
+		local col = (i - 1) % 2
+		local row = math.floor((i - 1) / 2)
 
-		holding = true
-		holdInput = input
+		local b = createButton(entry[2], card)
 
-		pcall(playUI, "Hover")
-	end)
+		b.AnchorPoint = Vector2.new(0.5, 0)
+		b.Size = UDim2.fromOffset(142, 60)
+		b.Position = UDim2.new(0.5, (col == 0 and -76 or 76), 0, 84 + row * 72)
+		b.TextScaled = true
 
-	FX.conn(UIS.InputEnded, function(input)
-		if not holdInput then
-			return
-		end
+		local lim = Instance.new("UITextSizeConstraint")
 
-		local isMouse = holdInput.UserInputType == Enum.UserInputType.MouseButton1
+		lim.MaxTextSize = 17
+		lim.MinTextSize = 9
+		lim.Parent = b
 
-		if input == holdInput or (isMouse and input.UserInputType == Enum.UserInputType.MouseButton1) then
-			holding = false
-			holdInput = nil
-		end
-	end)
+		applyButtonStyle(b, THEME.Panel, THEME.Cyan, 0.75)
 
-	pcall(function()
-		UIS.WindowFocusReleased:Connect(function()
-			holding = false
-			holdInput = nil
+		b.Activated:Connect(function()
+			choose(entry[1])
 		end)
-	end)
+	end
 
-	-- intro animation
-	tween(dim, 0.35, { BackgroundTransparency = 0.4 })
+	-- open animation
+	cardScale.Scale = base * 0.8
+
+	tween(dim, 0.3, { BackgroundTransparency = 0.45 })
 	tween(card, 0.3, { GroupTransparency = 0 })
-	tween(cardScale, 0.45, { Scale = base }, Enum.EasingStyle.Back, Enum.EasingDirection.Out)
+	tween(cardScale, 0.35, { Scale = base }, Enum.EasingStyle.Back, Enum.EasingDirection.Out)
 
-	loop = FX.conn(RunService.RenderStepped, function(dt)
-		if closing then
-			return
-		end
-
-		dt = math.min(dt, 0.1)
-		t += dt
-
-		stepSparks(dt)
-
-		-- keep the panel scaled to the screen (not while the intro/outro tween runs)
-		if t > 0.6 and not done then
-			cardScale.Scale = base
-		end
-
-		if not done then
-			if holding then
-				e = math.min(1, e + dt / HOLD_SECONDS)
-			else
-				e = math.max(0, e - dt / DRAIN_SECONDS)
-			end
-
-			if e >= 1 then
-				success()
-			end
-		end
-
-		ed += (e - ed) * math.min(1, dt * 14)
-
-		local col = energyColor(ed)
-
-		fill.Size = UDim2.fromScale(math.clamp(ed, 0, 1), 1)
-		fill.BackgroundColor3 = col
-		pct.Text = string.format("%d%%", math.floor(ed * 100 + 0.5))
-
-		-- moving shine inside the energy
-		local speed = holding and 2.4 or 0.8
-		local fw = fill.AbsoluteSize.X / math.max(cardScale.Scale, 0.01)
-
-		stripe.Position = UDim2.fromOffset(((t * speed) % 1.5 - 0.3) * fw, 0)
-		stripe.Visible = ed > 0.03
-
-		-- bolt rides the tip of the energy
-		bolt.Position = UDim2.fromScale(math.clamp(ed, 0.045, 0.955), 0.5)
-		boltScale.Scale = (holding and 1.15 or 0.9) + math.sin(t * (holding and 18 or 4)) * (holding and 0.14 or 0.04)
-		bolt.Rotation = holding and math.sin(t * 22) * 10 or 0
-
-		-- spinning rainbow outline
-		btnGrad.Rotation = (t * 120) % 360
-		cardStrokeGrad.Rotation = (t * 40) % 360
-
-		-- button feel
-		local targetS = holding and 0.9 or (1 + math.sin(t * 3) * 0.03)
-
-		btnScale.Scale += (targetS - btnScale.Scale) * math.min(1, dt * 16)
-		button.BackgroundColor3 = Color3.fromRGB(38, 40, 48):Lerp(col, holding and 0.45 or ed * 0.25)
-
-		-- pulse ring
-		if holding and not done then
-			local p = (t * 1.3) % 1
-
-			ring.Size = UDim2.fromOffset(BTN * (1 + p * 0.75), BTN * (1 + p * 0.75))
-			ringStroke.Color = col
-			ringStroke.Transparency = 0.15 + p * 0.85
-		else
-			ringStroke.Transparency = 1
-		end
-
-		-- shake while the energy is falling
-		if not holding and not done and ed > 0.02 then
-			bar.Position = UDim2.new(0.5, math.sin(t * 70) * 2, 0, BAR_Y)
-		else
-			bar.Position = UDim2.new(0.5, 0, 0, BAR_Y)
-		end
-
-		-- sparks flying out of the energy tip
-		if holding and not done then
-			sparkAcc += dt * 28
-
-			while sparkAcc >= 1 do
-				sparkAcc -= 1
-				spawnSpark(30 + math.clamp(ed, 0, 1) * BAR_W, BAR_Y + BAR_H / 2, col, false)
-			end
-		end
-
-		-- texts
-		if not done then
-			if holding then
-				button.Text = FX.L("vf_holding")
-				status.Text = string.format(FX.L("vf_left"), math.max(0, (1 - e) * HOLD_SECONDS))
-				status.TextColor3 = col
-			elseif e > 0.001 then
-				button.Text = FX.L("vf_hold2")
-				status.Text = FX.L("vf_drop")
-				status.TextColor3 = Color3.fromRGB(255, 110, 100)
-			else
-				button.Text = FX.L("vf_hold")
-				status.Text = string.format(FX.L("vf_status"), HOLD_SECONDS)
-				status.TextColor3 = MUTED
-			end
-		end
-	end)
-
-	-- when the saved stamp loads late (LocalStorageService), skip the check
+	-- when the saved choice loads late (LocalStorageService), skip the picker
 	pcall(function()
 		game:GetService("LocalStorageService"):WhenLoaded(function()
-			if not force and not done and not closing and isValid() then
-				done = true
-				finish(false)
+			if not force and not done and not closing then
+				local saved = readLang()
+
+				if saved then
+					done = true
+
+					applyLangCode(saved)
+					finish(false)
+				end
 			end
 		end)
 	end)
 end
 
--- re-run the hold verification from SETTINGS (ignores the 24h stamp)
+-- re-open the language picker from SETTINGS
 function FX.reverify()
 	if FX.gateActive or FX.dead then
 		return
