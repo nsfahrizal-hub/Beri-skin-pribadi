@@ -7566,6 +7566,111 @@ local RND_OK, RND_ERR = pcall(function()
 		plStatus(on and "Waiting for grip..." or "OFF")
 	end
 
+	-- ---------- GRIP NOCLIP ----------
+	-- While ON: anything you grip becomes noclip.
+	-- Objects stay noclip after release. Players only while you hold them.
+	-- Turning it OFF restores collision.
+	R.GripNoclip = false
+
+	do
+		local Players = game:GetService("Players")
+		local objectParts = {} -- stays noclip after release
+		local playerParts = {} -- noclip only while held
+		local lastGrabbed = nil
+
+		local function restore(set)
+			for part in pairs(set) do
+				if part.Parent then
+					part.CanCollide = true
+				end
+
+				set[part] = nil
+			end
+		end
+
+		local function add(set, part)
+			if part:IsA("BasePart") and not part.Anchored and part.CanCollide then
+				set[part] = true
+				part.CanCollide = false
+			end
+		end
+
+		local function capture(part)
+			local model = part:FindFirstAncestorOfClass("Model")
+
+			while model and model.Parent and model.Parent ~= workspace and model.Parent:IsA("Model") do
+				model = model.Parent
+			end
+
+			if model and LP.Character and (model == LP.Character or model:IsDescendantOf(LP.Character)) then
+				return
+			end
+
+			local isPlayer = model ~= nil and Players:GetPlayerFromCharacter(model) ~= nil
+			local set = isPlayer and playerParts or objectParts
+			local list = model and model:GetDescendants() or {}
+
+			-- very big model = probably a map group, only take the welded parts
+			if not isPlayer and #list > 400 then
+				list = part:GetConnectedParts(true)
+			end
+
+			add(set, part)
+
+			for _, p in ipairs(list) do
+				add(set, p)
+			end
+		end
+
+		local function enforce(set)
+			for part in pairs(set) do
+				if not part.Parent then
+					set[part] = nil
+				elseif part.CanCollide then
+					part.CanCollide = false
+				end
+			end
+		end
+
+		FX.conn(RunService.Stepped, function()
+			if not R.GripNoclip then
+				if next(objectParts) or next(playerParts) then
+					restore(objectParts)
+					restore(playerParts)
+				end
+
+				lastGrabbed = nil
+
+				return
+			end
+
+			local grab = workspace:FindFirstChild("GrabParts")
+			local part = grab and plGrabbedPart(grab)
+
+			if part ~= lastGrabbed then
+				restore(playerParts)
+				lastGrabbed = part
+
+				if part then
+					capture(part)
+				end
+			end
+
+			enforce(objectParts)
+			enforce(playerParts)
+		end)
+
+		R.setGripNoclip = function(on)
+			R.GripNoclip = on
+
+			if not on then
+				restore(objectParts)
+				restore(playerParts)
+				lastGrabbed = nil
+			end
+		end
+	end
+
 	-- ---------- PAGE UI ----------
 	local page = Instance.new("Frame")
 
@@ -7819,6 +7924,8 @@ local RND_OK, RND_ERR = pcall(function()
 		R.plLabel = l
 	end
 
+	toggle("Grip Noclip", function() return R.GripNoclip end, R.setGripNoclip)
+
 
 	local function label(text)
 		local l = Instance.new("TextLabel")
@@ -7897,6 +8004,7 @@ local RND_OK, RND_ERR = pcall(function()
 			CamFov = R.CamFov,
 			PalletLock = R.PalletLock,
 			GripImmune = R.GripImmune,
+			GripNoclip = R.GripNoclip,
 		}
 	end
 
@@ -7911,7 +8019,7 @@ local RND_OK, RND_ERR = pcall(function()
 			return math.clamp(v, lo, hi)
 		end
 
-		for _, key in ipairs({ "AntiGrab", "AntiBurn", "AntiExplosion", "Speed", "InfJump", "Noclip", "AntiKick", "PalletLock", "GripImmune" }) do
+		for _, key in ipairs({ "AntiGrab", "AntiBurn", "AntiExplosion", "Speed", "InfJump", "Noclip", "AntiKick", "PalletLock", "GripImmune", "GripNoclip" }) do
 			if type(t[key]) == "boolean" then
 				R[key] = t[key]
 			end
@@ -9324,6 +9432,11 @@ end
 local function updateLayoutForViewport()
 	local vp = getViewport()
 
+	-- not measured yet (0 or 1x1 at install time): keep the previous scale and try again later
+	if vp.X < 100 or vp.Y < 100 then
+		return
+	end
+
 	baseScale = math.clamp((vp.Y - 90) / K.MENU_H, 0.5, K.MAX_MENU_BASE_SCALE)
 	applyMenuAnim()
 end
@@ -9444,6 +9557,8 @@ do
 		saved = {
 			parent = menu.Parent,
 			anchor = menu.AnchorPoint,
+			pos = menu.Position,
+			size = menu.Size,
 		}
 
 		menu.Parent = sg
@@ -9460,11 +9575,12 @@ do
 		pcall(function()
 			menu.Parent = (s and s.parent) or gui
 			menu.AnchorPoint = (s and s.anchor) or Vector2.zero
-			menu.Size = UDim2.fromOffset(K.MENU_W, K.MENU_H)
-		end)
+			menu.Size = (s and s.size) or UDim2.fromOffset(K.MENU_W, K.MENU_H)
 
-		pcall(function()
-			if applyElement then
+			-- put it back exactly where it was before 3D UI was turned on
+			if s and s.pos then
+				menu.Position = s.pos
+			elseif applyElement then
 				applyElement("menu")
 			end
 		end)
@@ -21956,17 +22072,32 @@ FX.gate = function(force)
 	cardBg.ZIndex = 0
 	cardBg.Parent = card
 
+	-- at install time the screen size can still read 0 (or 1x1): never size the card from that
 	local function fitScale()
 		local v = sg.AbsoluteSize
+
+		if v.X < 100 or v.Y < 100 then
+			local cam = workspace.CurrentCamera
+
+			v = cam and cam.ViewportSize or Vector2.zero
+		end
+
+		if v.X < 100 or v.Y < 100 then
+			v = Vector2.new(800, 450)
+		end
 
 		return math.clamp(math.min(v.X / 370, v.Y / 290), 0.5, 1.25)
 	end
 
+	local closing = false
 	local base = fitScale()
 
 	sg:GetPropertyChangedSignal("AbsoluteSize"):Connect(function()
 		base = fitScale()
-		cardScale.Scale = base
+
+		if not closing then
+			cardScale.Scale = base
+		end
 	end)
 
 	-- header
@@ -22018,7 +22149,6 @@ FX.gate = function(force)
 		{ "KO", "한국어" },
 	}
 
-	local closing = false
 	local done = false
 
 	local function finish(animated)
@@ -22097,6 +22227,21 @@ FX.gate = function(force)
 	tween(dim, 0.3, { BackgroundTransparency = 0.45 })
 	tween(card, 0.3, { GroupTransparency = 0 })
 	tween(cardScale, 0.35, { Scale = base }, Enum.EasingStyle.Back, Enum.EasingDirection.Out)
+
+	-- measure again a few times: if the screen size was wrong at first, fix the card size
+	task.spawn(function()
+		for _, t in ipairs({ 0.5, 0.6, 1, 2 }) do
+			task.wait(t)
+
+			if closing or FX.dead then
+				return
+			end
+
+			base = fitScale()
+
+			tween(cardScale, 0.2, { Scale = base })
+		end
+	end)
 
 	-- when the saved choice loads late (LocalStorageService), skip the picker
 	pcall(function()
