@@ -10423,12 +10423,29 @@ function PulseNative.create(environment, H)
 		page = {name = name, scroll = single, count = 0, base = #ui.order * 10000}
 		ui.pages[name] = page
 		local divider = label(single, {Size = UDim2.new(1, 0, 0, 26), Text = "-- " .. (DISPLAY[name] or string.upper(name)) .. " --",
-			TextColor3 = T.Text, TextSize = 13, TextXAlignment = Enum.TextXAlignment.Center, LayoutOrder = page.base})
+			Font = Enum.Font.FredokaOne, TextColor3 = T.Accent, TextSize = 15, TextXAlignment = Enum.TextXAlignment.Center, LayoutOrder = page.base})
 		page.divider = divider
 		return page
 	end
 
-	-- ---------- widgets ----------
+	-- ---------- widgets (same look as the rest of the hub) ----------
+	local function hubButton(text, parent)
+		local b = H.createButton(text, parent)
+		b.Size = UDim2.new(1, 0, 0, 36)
+		return b
+	end
+
+	local function styleOn(button, on)
+		H.applyButtonStyle(button, on and T.OnBase or T.Panel, on and T.Accent or T.Cyan)
+	end
+
+	local function autoFrame(parent, order, gap)
+		local f = make("Frame", {Size = UDim2.new(1, 0, 0, 0), AutomaticSize = Enum.AutomaticSize.Y, BackgroundTransparency = 1,
+			BorderSizePixel = 0, LayoutOrder = order}, parent)
+		make("UIListLayout", {Padding = UDim.new(0, gap or 6), SortOrder = Enum.SortOrder.LayoutOrder}, f)
+		return f
+	end
+
 	local function makeSection(frame, scrollOf)
 		local S = {Frame = frame, _n = 0}
 
@@ -10451,24 +10468,19 @@ function PulseNative.create(environment, H)
 		function S.SetVisible(_, visible) frame.Visible = visible ~= false end
 
 		function S.Container(_, o)
-			local f = make("Frame", {Size = UDim2.new(1, 0, 0, 0), AutomaticSize = Enum.AutomaticSize.Y, BackgroundTransparency = 1,
-				BorderSizePixel = 0, LayoutOrder = nextOrder()}, frame)
-			make("UIListLayout", {Padding = UDim.new(0, (o and o.Gap) or 6), SortOrder = Enum.SortOrder.LayoutOrder}, f)
-			return f
+			return autoFrame(frame, nextOrder(), (o and o.Gap) or 6)
 		end
 
 		function S.Label(_, o)
 			local l = label(frame, {Size = UDim2.new(1, 0, 0, 0), AutomaticSize = Enum.AutomaticSize.Y, TextWrapped = true,
-				TextTruncate = Enum.TextTruncate.None, Font = Enum.Font.GothamMedium, TextColor3 = T.Muted, TextSize = 11,
+				TextTruncate = Enum.TextTruncate.None, Font = Enum.Font.GothamBold, TextColor3 = T.Muted, TextSize = 11,
 				Text = tostring(o.Text or ""), LayoutOrder = nextOrder()})
 			return hideable({Label = l}, l)
 		end
 
 		function S.Button(_, o)
-			local b = make("TextButton", {Size = UDim2.new(1, 0, 0, 32), BackgroundColor3 = T.Track, BorderSizePixel = 0,
-				AutoButtonColor = false, Font = Enum.Font.GothamBold, TextSize = 12, TextColor3 = T.Accent,
-				Text = tostring(o.Text or ""), LayoutOrder = nextOrder()}, frame)
-			corner(b, 8)
+			local b = hubButton(tostring(o.Text or ""), frame)
+			b.LayoutOrder = nextOrder()
 			local armed = false
 			conn(b.Activated, function()
 				if o.DoubleClick and not armed then
@@ -10485,12 +10497,12 @@ function PulseNative.create(environment, H)
 		end
 
 		function S.Input(_, o)
-			local row = make("Frame", {Size = UDim2.new(1, 0, 0, 34), BackgroundColor3 = T.Panel, BorderSizePixel = 0,
+			local row = make("Frame", {Size = UDim2.new(1, 0, 0, 36), BackgroundColor3 = T.Background, BorderSizePixel = 0,
 				LayoutOrder = nextOrder()}, frame)
-			corner(row, 8)
-			local box = make("TextBox", {Position = UDim2.fromOffset(10, 0), Size = UDim2.new(1, -20, 1, 0), BackgroundTransparency = 1,
+			corner(row, 12)
+			local box = make("TextBox", {Position = UDim2.fromOffset(12, 0), Size = UDim2.new(1, -24, 1, 0), BackgroundTransparency = 1,
 				BorderSizePixel = 0, ClearTextOnFocus = false, Text = "", PlaceholderText = tostring(o.Text or ""),
-				PlaceholderColor3 = T.Muted, TextColor3 = T.Text, Font = Enum.Font.GothamMedium, TextSize = 12,
+				PlaceholderColor3 = T.Muted, TextColor3 = T.Accent, Font = Enum.Font.GothamBold, TextSize = 13,
 				TextXAlignment = Enum.TextXAlignment.Left}, row)
 			if o.Live then
 				conn(box:GetPropertyChangedSignal("Text"), function() if o.Callback then o.Callback(box.Text) end end)
@@ -10500,59 +10512,48 @@ function PulseNative.create(environment, H)
 			return hideable({Box = box}, row)
 		end
 
-		function S.Keybind(_, o)
+		function S.Keybind()
 			return {Row = nil, Set = function() end, SetSilent = function() end}
 		end
 
 		function S.Toggle(_, o)
-			local wrap = make("Frame", {Size = UDim2.new(1, 0, 0, 0), AutomaticSize = Enum.AutomaticSize.Y, BackgroundTransparency = 1,
-				BorderSizePixel = 0, LayoutOrder = nextOrder()}, frame)
-			make("UIListLayout", {Padding = UDim.new(0, 4), SortOrder = Enum.SortOrder.LayoutOrder}, wrap)
-			local height = o.Desc and 46 or 34
-			local row = make("Frame", {Size = UDim2.new(1, 0, 0, height), BackgroundColor3 = T.Panel, BorderSizePixel = 0,
-				LayoutOrder = 0}, wrap)
-			corner(row, 8)
-			local rightPad = o.Drawer and 98 or 64
-			local title = label(row, {Position = UDim2.fromOffset(10, o.Desc and 4 or 0), Size = UDim2.new(1, -rightPad, 0, o.Desc and 20 or 34),
-				Text = tostring(o.Text or ""), Font = Enum.Font.GothamBold})
-			local desc
-			if o.Desc then
-				desc = label(row, {Position = UDim2.fromOffset(10, 24), Size = UDim2.new(1, -rightPad, 0, 16), Text = tostring(o.Desc),
-					Font = Enum.Font.GothamMedium, TextSize = 11, TextColor3 = T.Muted})
-			end
-			local switch = make("Frame", {AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, -10, 0.5, 0), Size = UDim2.fromOffset(38, 20),
-				BackgroundColor3 = T.Track, BorderSizePixel = 0}, row)
-			corner(switch, 10)
-			local knob = make("Frame", {AnchorPoint = Vector2.new(0, 0.5), Position = UDim2.new(0, 3, 0.5, 0), Size = UDim2.fromOffset(14, 14),
-				BackgroundColor3 = T.Text, BorderSizePixel = 0}, switch)
-			corner(knob, 7)
+			local wrap = autoFrame(frame, nextOrder(), 6)
+			local row = make("Frame", {Size = UDim2.new(1, 0, 0, 36), BackgroundTransparency = 1, BorderSizePixel = 0, LayoutOrder = 0}, wrap)
+			local name = tostring(o.Text or "")
+			local b = hubButton(name, row)
+			b.Size = UDim2.new(1, o.Drawer and -44 or 0, 1, 0)
 			local value = o.Default and true or false
 			local function paint()
-				switch.BackgroundColor3 = value and T.Accent or T.Track
-				knob.Position = UDim2.new(0, value and 21 or 3, 0.5, 0)
+				b.Text = name .. (value and ": ON" or ": OFF")
+				styleOn(b, value)
 			end
 			paint()
-			local click = make("TextButton", {Size = UDim2.new(1, o.Drawer and -44 or 0, 1, 0), BackgroundTransparency = 1, Text = "",
-				AutoButtonColor = false, ZIndex = 3}, row)
-			conn(click.Activated, function()
+			conn(b.Activated, function()
 				value = not value
 				paint()
 				if o.Callback then o.Callback(value) end
 			end)
-			local handle = {Title = title, DescLabel = desc}
+			local handle = {Title = b}
 			handle.SetSilent = function(_, v) value = v and true or false; paint() end
+			if o.Desc then
+				local d = label(wrap, {Size = UDim2.new(1, 0, 0, 0), AutomaticSize = Enum.AutomaticSize.Y, TextWrapped = true,
+					TextTruncate = Enum.TextTruncate.None, Font = Enum.Font.GothamBold, TextColor3 = T.Muted, TextSize = 11,
+					Text = tostring(o.Desc), LayoutOrder = 1})
+				handle.DescLabel = d
+			end
 			if o.Drawer then
-				local drawer = make("Frame", {Size = UDim2.new(1, 0, 0, 0), AutomaticSize = Enum.AutomaticSize.Y, BackgroundTransparency = 1,
-					BorderSizePixel = 0, Visible = false, LayoutOrder = 1}, wrap)
-				make("UIListLayout", {Padding = UDim.new(0, 6), SortOrder = Enum.SortOrder.LayoutOrder}, drawer)
-				make("UIPadding", {PaddingLeft = UDim.new(0, 10), PaddingBottom = UDim.new(0, 2)}, drawer)
-				local gear = make("TextButton", {AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, -56, 0.5, 0), Size = UDim2.fromOffset(32, 22),
-					BackgroundColor3 = T.Track, BorderSizePixel = 0, AutoButtonColor = false, Font = Enum.Font.GothamBold, TextSize = 12,
-					TextColor3 = T.Accent, Text = "+", ZIndex = 4}, row)
-				corner(gear, 6)
+				local drawer = autoFrame(wrap, 2, 6)
+				drawer.Visible = false
+				make("UIPadding", {PaddingLeft = UDim.new(0, 12)}, drawer)
+				local gear = hubButton("+", row)
+				gear.Size = UDim2.new(0, 36, 1, 0)
+				gear.Position = UDim2.new(1, -36, 0, 0)
+				gear.TextSize = 20
+				styleOn(gear, false)
 				conn(gear.Activated, function()
 					drawer.Visible = not drawer.Visible
 					gear.Text = drawer.Visible and "-" or "+"
+					styleOn(gear, drawer.Visible)
 				end)
 				handle.Drawer = makeSection(drawer, scrollOf)
 			end
@@ -10564,37 +10565,33 @@ function PulseNative.create(environment, H)
 			local decimals = math.max(0, math.floor(tonumber(o.Decimals) or 0))
 			local factor = 10 ^ decimals
 			local value = min
-			local row = make("Frame", {Size = UDim2.new(1, 0, 0, 52), BackgroundColor3 = T.Panel, BorderSizePixel = 0,
+			local name = tostring(o.Text or "")
+			local row = make("Frame", {Size = UDim2.new(1, 0, 0, 36), BackgroundTransparency = 1, BorderSizePixel = 0,
 				LayoutOrder = nextOrder()}, frame)
-			corner(row, 8)
-			local title = label(row, {Position = UDim2.fromOffset(10, 4), Size = UDim2.new(1, -90, 0, 20), Text = tostring(o.Text or "")})
-			local readout = label(row, {AnchorPoint = Vector2.new(1, 0), Position = UDim2.new(1, -10, 0, 4), Size = UDim2.fromOffset(80, 20),
-				TextXAlignment = Enum.TextXAlignment.Right, TextColor3 = T.Accent, Text = ""})
-			local minus = make("TextButton", {Position = UDim2.fromOffset(8, 27), Size = UDim2.fromOffset(26, 20), BackgroundColor3 = T.Track,
-				BorderSizePixel = 0, AutoButtonColor = false, Font = Enum.Font.GothamBold, TextSize = 14, TextColor3 = T.Text, Text = "-"}, row)
-			corner(minus, 6)
-			local plus = make("TextButton", {AnchorPoint = Vector2.new(1, 0), Position = UDim2.new(1, -8, 0, 27), Size = UDim2.fromOffset(26, 20),
-				BackgroundColor3 = T.Track, BorderSizePixel = 0, AutoButtonColor = false, Font = Enum.Font.GothamBold, TextSize = 14,
-				TextColor3 = T.Text, Text = "+"}, row)
-			corner(plus, 6)
-			local track = make("TextButton", {Position = UDim2.fromOffset(42, 32), Size = UDim2.new(1, -84, 0, 10), BackgroundColor3 = T.Track,
-				BorderSizePixel = 0, AutoButtonColor = false, Text = ""}, row)
-			corner(track, 5)
-			local fill = make("Frame", {Size = UDim2.fromScale(0, 1), BackgroundColor3 = T.Accent, BorderSizePixel = 0}, track)
-			corner(fill, 5)
-			local thumb = make("Frame", {AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0, 0.5), Size = UDim2.fromOffset(16, 16),
-				BackgroundColor3 = T.Text, BorderSizePixel = 0, ZIndex = 2}, track)
-			corner(thumb, 8)
+			local minus = hubButton("-", row)
+			minus.Size = UDim2.new(0, 52, 1, 0)
+			minus.TextSize = 22
+			local plus = hubButton("+", row)
+			plus.Size = UDim2.new(0, 52, 1, 0)
+			plus.Position = UDim2.new(1, -52, 0, 0)
+			plus.TextSize = 22
+			local holder = make("Frame", {Size = UDim2.new(1, -116, 1, 0), Position = UDim2.fromOffset(58, 0), BackgroundColor3 = T.Background,
+				BorderSizePixel = 0, ClipsDescendants = true}, row)
+			corner(holder, 12)
+			local fill = make("Frame", {Size = UDim2.fromScale(0, 1), BackgroundColor3 = T.Accent, BackgroundTransparency = 0.8,
+				BorderSizePixel = 0}, holder)
+			local lbl = label(holder, {Size = UDim2.fromScale(1, 1), TextColor3 = T.Accent, TextSize = 12,
+				TextXAlignment = Enum.TextXAlignment.Center, Text = ""})
+			local hit = make("TextButton", {Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1, Text = "", AutoButtonColor = false,
+				ZIndex = 3}, holder)
 			local function refresh()
-				local fraction = max > min and (value - min) / (max - min) or 0
-				fill.Size = UDim2.fromScale(fraction, 1)
-				thumb.Position = UDim2.fromScale(fraction, 0.5)
+				fill.Size = UDim2.fromScale(max > min and (value - min) / (max - min) or 0, 1)
 				local text
 				if type(o.Display) == "function" then
 					local ok, shown = pcall(o.Display, value)
 					if ok and shown ~= nil then text = tostring(shown) end
 				end
-				readout.Text = text or (string.format("%." .. decimals .. "f", value) .. tostring(o.Suffix or ""))
+				lbl.Text = name .. " " .. (text or (string.format("%." .. decimals .. "f", value) .. tostring(o.Suffix or "")))
 			end
 			local function set(v, fire)
 				v = math.clamp(tonumber(v) or min, min, max)
@@ -10606,15 +10603,19 @@ function PulseNative.create(environment, H)
 			end
 			set(o.Default or min, false)
 			local step = 1 / factor
+			for _, m in ipairs({1, 2, 5, 10, 20, 50, 100, 200, 500, 1000}) do
+				step = m / factor
+				if (max - min) / step <= 60 then break end
+			end
 			conn(minus.Activated, function() set(value - step, true) end)
 			conn(plus.Activated, function() set(value + step, true) end)
 			local dragging = false
 			local function fromX(x)
-				local width = track.AbsoluteSize.X
+				local width = holder.AbsoluteSize.X
 				if width <= 0 then return end
-				set(min + (max - min) * math.clamp((x - track.AbsolutePosition.X) / width, 0, 1), true)
+				set(min + (max - min) * math.clamp((x - holder.AbsolutePosition.X) / width, 0, 1), true)
 			end
-			conn(track.InputBegan, function(input)
+			conn(hit.InputBegan, function(input)
 				if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
 					dragging = true
 					lockScroll(true)
@@ -10632,27 +10633,20 @@ function PulseNative.create(environment, H)
 					lockScroll(false)
 				end
 			end)
-			return hideable({Title = title, SetSilent = function(_, v) set(v, false) end}, row)
+			return hideable({Title = lbl, SetSilent = function(_, v) set(v, false) end}, row)
 		end
 
 		function S.Dropdown(_, o)
-			local wrap = make("Frame", {Size = UDim2.new(1, 0, 0, 0), AutomaticSize = Enum.AutomaticSize.Y, BackgroundTransparency = 1,
-				BorderSizePixel = 0, LayoutOrder = nextOrder()}, frame)
-			make("UIListLayout", {Padding = UDim.new(0, 4), SortOrder = Enum.SortOrder.LayoutOrder}, wrap)
-			local row = make("TextButton", {Size = UDim2.new(1, 0, 0, 34), BackgroundColor3 = T.Panel, BorderSizePixel = 0, AutoButtonColor = false,
-				Text = "", LayoutOrder = 0}, wrap)
-			corner(row, 8)
-			local title = label(row, {Position = UDim2.fromOffset(10, 0), Size = UDim2.new(0.45, -10, 1, 0), Text = tostring(o.Text or "")})
-			local shown = label(row, {AnchorPoint = Vector2.new(1, 0), Position = UDim2.new(1, -26, 0, 0), Size = UDim2.new(0.55, -30, 1, 0),
-				TextXAlignment = Enum.TextXAlignment.Right, TextColor3 = T.Accent, Text = "-"})
-			local arrow = label(row, {AnchorPoint = Vector2.new(1, 0), Position = UDim2.new(1, -8, 0, 0), Size = UDim2.fromOffset(14, 34),
-				Text = "v", TextColor3 = T.Muted})
+			local wrap = autoFrame(frame, nextOrder(), 6)
+			local name = tostring(o.Text or "")
+			local b = hubButton(name, wrap)
+			b.LayoutOrder = 0
 			local listFrame = make("ScrollingFrame", {Size = UDim2.new(1, 0, 0, 100), BackgroundColor3 = T.Background, BorderSizePixel = 0,
 				ScrollBarThickness = 3, ScrollBarImageColor3 = T.Accent, CanvasSize = UDim2.new(), AutomaticCanvasSize = Enum.AutomaticSize.Y,
 				Visible = false, LayoutOrder = 1}, wrap)
-			corner(listFrame, 8)
-			make("UIListLayout", {Padding = UDim.new(0, 2), SortOrder = Enum.SortOrder.LayoutOrder}, listFrame)
-			make("UIPadding", {PaddingTop = UDim.new(0, 3), PaddingBottom = UDim.new(0, 3), PaddingLeft = UDim.new(0, 3), PaddingRight = UDim.new(0, 5)}, listFrame)
+			corner(listFrame, 12)
+			make("UIListLayout", {Padding = UDim.new(0, 4), SortOrder = Enum.SortOrder.LayoutOrder}, listFrame)
+			make("UIPadding", {PaddingTop = UDim.new(0, 4), PaddingBottom = UDim.new(0, 4), PaddingLeft = UDim.new(0, 4), PaddingRight = UDim.new(0, 6)}, listFrame)
 			local value = o.Default
 			local options = o.Options or {}
 			local buttons = {}
@@ -10663,39 +10657,35 @@ function PulseNative.create(environment, H)
 				return nil
 			end
 			local function paint()
-				shown.Text = labelOf(value) or "-"
-				for code, b in pairs(buttons) do
-					b.BackgroundColor3 = code == value and T.Accent or T.Panel
-					b.TextColor3 = code == value and ROLE.OnAccent or T.Text
-				end
+				b.Text = name .. ": " .. (labelOf(value) or "-")
+				styleOn(b, listFrame.Visible)
+				for code, item in pairs(buttons) do styleOn(item, code == value) end
 			end
 			local function rebuild()
-				for _, b in pairs(buttons) do b:Destroy() end
+				for _, item in pairs(buttons) do item:Destroy() end
 				buttons = {}
 				for index, item in ipairs(options) do
-					local b = make("TextButton", {Size = UDim2.new(1, 0, 0, 26), BorderSizePixel = 0, AutoButtonColor = false,
-						Font = Enum.Font.GothamMedium, TextSize = 12, Text = tostring(item.label or item.code), LayoutOrder = index,
-						TextXAlignment = Enum.TextXAlignment.Left, BackgroundColor3 = T.Panel, TextColor3 = T.Text}, listFrame)
-					corner(b, 6)
-					make("UIPadding", {PaddingLeft = UDim.new(0, 8)}, b)
-					buttons[item.code] = b
-					conn(b.Activated, function()
+					local ib = hubButton(tostring(item.label or item.code), listFrame)
+					ib.Size = UDim2.new(1, 0, 0, 30)
+					ib.TextSize = 12
+					ib.LayoutOrder = index
+					buttons[item.code] = ib
+					conn(ib.Activated, function()
 						value = item.code
-						paint()
 						listFrame.Visible = false
-						arrow.Text = "v"
+						paint()
 						if o.Callback then o.Callback(item.code) end
 					end)
 				end
-				listFrame.Size = UDim2.new(1, 0, 0, math.min(#options * 28 + 6, 150))
+				listFrame.Size = UDim2.new(1, 0, 0, math.min(#options * 34 + 8, 170))
 				paint()
 			end
 			rebuild()
-			conn(row.Activated, function()
+			conn(b.Activated, function()
 				listFrame.Visible = not listFrame.Visible
-				arrow.Text = listFrame.Visible and "^" or "v"
+				paint()
 			end)
-			local handle = {Title = title}
+			local handle = {Title = b}
 			handle.Set = function(_, v) value = v; paint() end
 			handle.SetSilent = handle.Set
 			handle.SetOptions = function(_, newOptions) options = newOptions or {}; rebuild() end
@@ -10703,22 +10693,22 @@ function PulseNative.create(environment, H)
 		end
 
 		function S.Colorpicker(_, o)
-			local wrap = make("Frame", {Size = UDim2.new(1, 0, 0, 0), AutomaticSize = Enum.AutomaticSize.Y, BackgroundTransparency = 1,
-				BorderSizePixel = 0, LayoutOrder = nextOrder()}, frame)
-			make("UIListLayout", {Padding = UDim.new(0, 4), SortOrder = Enum.SortOrder.LayoutOrder}, wrap)
-			local row = make("TextButton", {Size = UDim2.new(1, 0, 0, 34), BackgroundColor3 = T.Panel, BorderSizePixel = 0, AutoButtonColor = false,
-				Text = "", LayoutOrder = 0}, wrap)
-			corner(row, 8)
-			local title = label(row, {Position = UDim2.fromOffset(10, 0), Size = UDim2.new(1, -70, 1, 0), Text = tostring(o.Text or "")})
-			local swatch = make("Frame", {AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, -10, 0.5, 0), Size = UDim2.fromOffset(40, 20),
-				BackgroundColor3 = o.Default or Color3.new(1, 1, 1), BorderSizePixel = 0}, row)
+			local wrap = autoFrame(frame, nextOrder(), 6)
+			local b = hubButton(tostring(o.Text or ""), wrap)
+			b.LayoutOrder = 0
+			b.TextXAlignment = Enum.TextXAlignment.Left
+			make("UIPadding", {PaddingLeft = UDim.new(0, 14)}, b)
+			local swatch = make("Frame", {AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, -10, 0.5, 0), Size = UDim2.fromOffset(44, 20),
+				BackgroundColor3 = o.Default or Color3.new(1, 1, 1), BorderSizePixel = 0}, b)
 			corner(swatch, 6)
-			make("UIStroke", {Color = T.Muted, Thickness = 1, Transparency = 0.5}, swatch)
-			local panel = make("Frame", {Size = UDim2.new(1, 0, 0, 0), AutomaticSize = Enum.AutomaticSize.Y, BackgroundTransparency = 1,
-				BorderSizePixel = 0, Visible = false, LayoutOrder = 1}, wrap)
-			make("UIListLayout", {Padding = UDim.new(0, 4), SortOrder = Enum.SortOrder.LayoutOrder}, panel)
-			make("UIPadding", {PaddingLeft = UDim.new(0, 10)}, panel)
-			conn(row.Activated, function() panel.Visible = not panel.Visible end)
+			make("UIStroke", {Color = T.Text, Thickness = 1.5, Transparency = 0.3}, swatch)
+			local panel = autoFrame(wrap, 1, 6)
+			panel.Visible = false
+			make("UIPadding", {PaddingLeft = UDim.new(0, 12)}, panel)
+			conn(b.Activated, function()
+				panel.Visible = not panel.Visible
+				styleOn(b, panel.Visible)
+			end)
 			local color = o.Default or Color3.new(1, 1, 1)
 			local alpha = o.DefaultAlpha or 1
 			local sliders = {}
@@ -10728,11 +10718,11 @@ function PulseNative.create(environment, H)
 				swatch.BackgroundColor3 = color
 				if not silent and o.Callback then o.Callback(color, alpha) end
 			end
-			local function channel(name, index, initial)
-				sliders[index] = sectionPanel:Slider({Text = name, Min = 0, Max = 255, Default = initial, Decimals = 0, Callback = function(v)
-					local r, g, b = color.R * 255, color.G * 255, color.B * 255
-					if index == 1 then r = v elseif index == 2 then g = v else b = v end
-					color = Color3.fromRGB(math.floor(r + 0.5), math.floor(g + 0.5), math.floor(b + 0.5))
+			local function channel(label_, index, initial)
+				sliders[index] = sectionPanel:Slider({Text = label_, Min = 0, Max = 255, Default = initial, Decimals = 0, Callback = function(v)
+					local r, g, bl = color.R * 255, color.G * 255, color.B * 255
+					if index == 1 then r = v elseif index == 2 then g = v else bl = v end
+					color = Color3.fromRGB(math.floor(r + 0.5), math.floor(g + 0.5), math.floor(bl + 0.5))
 					fire()
 				end})
 			end
@@ -10745,7 +10735,7 @@ function PulseNative.create(environment, H)
 					fire()
 				end})
 			end
-			local handle = {Title = title}
+			local handle = {Title = b}
 			handle.SetSilent = function(_, newColor, newAlpha)
 				if typeof(newColor) == "Color3" then color = newColor end
 				if newAlpha ~= nil then alpha = newAlpha end
@@ -10763,25 +10753,18 @@ function PulseNative.create(environment, H)
 		return S
 	end
 
-	-- a titled, collapsible card in the page of a sub tab
+	-- a titled, collapsible group in the single page (plain header like the rest of the hub)
 	function ui.newSection(pageName, title)
 		local page = ui.page(pageName)
 		page.count += 1
-		local wrap = make("Frame", {Size = UDim2.new(1, 0, 0, 0), AutomaticSize = Enum.AutomaticSize.Y, BackgroundColor3 = ROLE.Surface,
-			BorderSizePixel = 0, LayoutOrder = page.base + page.count}, page.scroll)
-		corner(wrap, 10)
-		make("UIStroke", {Color = ROLE.Glass, Thickness = 1, Transparency = 0.8}, wrap)
-		make("UIListLayout", {SortOrder = Enum.SortOrder.LayoutOrder}, wrap)
-		local head = make("TextButton", {Size = UDim2.new(1, 0, 0, 30), BackgroundTransparency = 1, Text = "", AutoButtonColor = false,
+		local wrap = autoFrame(page.scroll, page.base + page.count, 6)
+		local head = make("TextButton", {Size = UDim2.new(1, 0, 0, 22), BackgroundTransparency = 1, Text = "", AutoButtonColor = false,
 			LayoutOrder = 0}, wrap)
-		local titleLabel = label(head, {Position = UDim2.fromOffset(10, 0), Size = UDim2.new(1, -40, 1, 0), Text = tostring(title),
-			TextColor3 = T.Accent, TextSize = 13})
-		local arrow = label(head, {AnchorPoint = Vector2.new(1, 0), Position = UDim2.new(1, -10, 0, 0), Size = UDim2.fromOffset(16, 30),
-			Text = "v", TextColor3 = T.Muted})
-		local content = make("Frame", {Size = UDim2.new(1, 0, 0, 0), AutomaticSize = Enum.AutomaticSize.Y, BackgroundTransparency = 1,
-			BorderSizePixel = 0, LayoutOrder = 1}, wrap)
-		make("UIListLayout", {Padding = UDim.new(0, 6), SortOrder = Enum.SortOrder.LayoutOrder}, content)
-		make("UIPadding", {PaddingLeft = UDim.new(0, 8), PaddingRight = UDim.new(0, 8), PaddingBottom = UDim.new(0, 8)}, content)
+		local titleLabel = label(head, {Size = UDim2.new(1, -30, 1, 0), Text = tostring(title), Font = Enum.Font.FredokaOne,
+			TextColor3 = T.Text, TextSize = 14})
+		local arrow = label(head, {AnchorPoint = Vector2.new(1, 0), Position = UDim2.new(1, 0, 0, 0), Size = UDim2.fromOffset(24, 22),
+			Text = "v", TextColor3 = T.Accent, TextSize = 13, TextXAlignment = Enum.TextXAlignment.Center})
+		local content = autoFrame(wrap, 1, 6)
 		local function setOpen(open)
 			content.Visible = open
 			arrow.Text = open and "v" or ">"
@@ -19023,7 +19006,7 @@ end
 
 					assert(fn, err)
 
-					return fn()({ parent = holder, THEME = THEME })
+					return fn()({ parent = holder, THEME = THEME, createButton = createButton, applyButtonStyle = applyButtonStyle })
 				end)
 
 				P.loading = false
